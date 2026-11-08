@@ -12,6 +12,7 @@ FTPPath::~FTPPath() {
 }
 
 void FTPPath::changePath(String path) {
+  path                = sanitize(path);
   std::list<String> p = splitPath(path);
   if (!path.isEmpty() && path[0] == '/') {
     _Path.assign(p.begin(), p.end());
@@ -29,14 +30,19 @@ String FTPPath::getPath() const {
   return createPath(_Path);
 }
 
+String FTPPath::getClearPath() const {
+  return reparse(createPath(_Path));
+}
+
 String FTPPath::getFilePath(String filename) const {
-  if (*filename.begin() == '/') {
-    return filename;
+  String sane_filename = sanitize(filename);
+  if (*sane_filename.begin() == '/') {
+    return sane_filename;
   }
   if (_Path.size() == 0) {
-    return "/" + filename;
+    return "/" + sane_filename;
   }
-  return getPath() + "/" + filename;
+  return getPath() + "/" + sane_filename;
 }
 
 std::list<String> FTPPath::splitPath(String path) {
@@ -52,7 +58,7 @@ std::list<String> FTPPath::splitPath(String path) {
   return p;
 }
 
-String FTPPath::createPath(std::list<String> path) {
+String FTPPath::createPath(const std::list<String> &path) {
   if (path.size() == 0) {
     return "/";
   }
@@ -62,4 +68,54 @@ String FTPPath::createPath(std::list<String> path) {
     new_path += p;
   }
   return new_path;
+}
+
+String FTPPath::sanitize(String input) const {
+#ifndef ENABLE_FTP_SANITIZATION
+  return input;
+#else
+  String output = "";
+  // Pre-allocate memory to prevent heap fragmentation
+  output.reserve(input.length());
+
+  for (size_t i = 0; i < input.length(); i++) {
+    unsigned char c = input[i];
+    // Check for illegal chars or percent sign
+    if (getInvalidChars().indexOf(c) != -1) {
+      output += '%';
+      output += to_hex(c >> 4);
+      output += to_hex(c & 0x0F);
+    } else {
+      output += (char)c;
+    }
+  }
+  return output;
+#endif
+}
+
+String FTPPath::reparse(String input) const {
+#ifndef ENABLE_FTP_SANITIZATION
+  return input;
+#else
+  String output = "";
+  output.reserve(input.length());
+
+  for (size_t i = 0; i < input.length(); i++) {
+    if (input[i] == '%' && i + 2 < input.length()) {
+      int high = from_hex(input[i + 1]);
+      int low  = from_hex(input[i + 2]);
+
+      if (high != -1 && low != -1) {
+        char c = (char)((high << 4) | low);
+        if (getInvalidChars().indexOf(c) != -1) {
+          output += c;
+          i += 2; // Skip the two hex characters
+          continue;
+        }
+      }
+    }
+    output += input[i];
+  }
+  return output;
+#endif
 }
